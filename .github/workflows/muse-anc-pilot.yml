@@ -1,0 +1,119 @@
+name: Muse × ANC R0.10 Exact Tree Snapshot Pilot (manual only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      disposable_approval:
+        description: 'Select RUN_DISPOSABLE_ANC_MUSE_TEST to explicitly authorize this disposable no-push trial'
+        required: true
+        type: choice
+        default: DO_NOT_RUN
+        options:
+          - DO_NOT_RUN
+          - RUN_DISPOSABLE_ANC_MUSE_TEST
+      anc_main_sha:
+        description: 'Exact reviewed ANC HARBOR M1 baseline SHA (857d2000248b801a154a7ade44af4de70b38f173)'
+        required: true
+        type: string
+      installer_sha256:
+        description: 'SHA-256 of the independently inspected Muse install.sh'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  disposable-real-anc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MUSE_ANC_APPROVED: ${{ inputs.disposable_approval }}
+      ANC_PINNED_SHA: ${{ inputs.anc_main_sha }}
+      MUSE_INSTALLER_SHA256: ${{ inputs.installer_sha256 }}
+    steps:
+      - name: Validate operator approval and both pinned IDs before any checkout or download
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "${MUSE_ANC_APPROVED:-}" != "RUN_DISPOSABLE_ANC_MUSE_TEST" ]]; then
+            echo "::error title=R0.10 approval required::Select RUN_DISPOSABLE_ANC_MUSE_TEST in the disposable_approval dropdown. Nothing was downloaded or executed."
+            exit 2
+          fi
+          if [[ "${ANC_PINNED_SHA:-}" != "857d2000248b801a154a7ade44af4de70b38f173" ]]; then
+            echo "::error title=Invalid ANC commit pin::Supply the exact reviewed HARBOR M1 baseline SHA."
+            exit 2
+          fi
+          if [[ ! "${MUSE_INSTALLER_SHA256:-}" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+            echo "::error title=Invalid Muse installer pin::Supply the independently reviewed 64-character SHA-256 of musehub.ai/install.sh."
+            exit 2
+          fi
+          echo "Explicit R0.10 approval and input formats verified. Pinned source and installer still require byte-for-byte verification."
+      - name: Checkout reviewed GitPorch source without stored credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up isolated Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Check GitPorch tests before reading public ANC
+        run: npm test
+      - name: Clone public ANC and construct exact-tree one-commit snapshot
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/muse-live-anc.sh prepare
+      - name: Download reviewed Muse installer without executing it
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ ! "$MUSE_INSTALLER_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo 'Invalid operator installer SHA; refusing installer.' >&2
+            exit 2
+          fi
+          curl --proto '=https' --tlsv1.2 -fLsS --retry 2 --max-time 60 'https://musehub.ai/install.sh' -o "$RUNNER_TEMP/muse-install.sh"
+          sh -n "$RUNNER_TEMP/muse-install.sh"
+          printf '%s  %s\n' "$MUSE_INSTALLER_SHA256" "$RUNNER_TEMP/muse-install.sh" | sha256sum --check --status
+          sha256sum "$RUNNER_TEMP/muse-install.sh" > "$RUNNER_TEMP/muse-installer-sha256.txt"
+      - name: Install Muse in isolated ephemeral runner environment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/muse-home"
+          mkdir -p "$RUNNER_TEMP/muse-bin"
+          export HOME="$RUNNER_TEMP/muse-home"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          export PIP_CACHE_DIR="$XDG_CACHE_HOME/pip"
+          MUSE_PROFILE=slim MUSE_VENV_DIR="$RUNNER_TEMP/muse-venv" MUSE_INSTALL_DIR="$RUNNER_TEMP/muse-bin" sh "$RUNNER_TEMP/muse-install.sh"
+          "$RUNNER_TEMP/muse-bin/muse" --version
+      - name: Read back synthetic commit and actual ANC blobs and export to no-push Git mirror
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME="$RUNNER_TEMP/muse-home"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          export PIP_CACHE_DIR="$XDG_CACHE_HOME/pip"
+          export PATH="$RUNNER_TEMP/muse-bin:$PATH"
+          bash scripts/muse-live-anc.sh run
+      - name: Preserve PUBLIC ANC pilot evidence on success or failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: muse-gitporch-r010-public-anc-evidence
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/muse-installer-sha256.txt
+            ${{ runner.temp }}/gitporch-muse-anc-r010/*.json
+            ${{ runner.temp }}/gitporch-muse-anc-r010/*.txt
+            ${{ runner.temp }}/gitporch-muse-anc-r010/*.log
+            ${{ runner.temp }}/gitporch-muse-anc-r010/*.err

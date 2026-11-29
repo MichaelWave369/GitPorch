@@ -1,5 +1,9 @@
 # The GitPorch
 
+## Muse bridge R0.10: ANC HARBOR exact-tree qualification
+
+[Manual no-push ANC pilot](docs/MUSE_BRIDGE_R010_ANC_PILOT.md): reviewed ANC source tree in a new parentless snapshot commit, existing fidelity auditors reused. No original history import or publication claimed; actual Muse trial pending.
+
 ## Muse bridge R0.9: REAL public Vibe historical Git pilot (manual-only, in review)
 
 R0.9 introduces a read-only, pinned-SHA slice planner and a **separately approved**
