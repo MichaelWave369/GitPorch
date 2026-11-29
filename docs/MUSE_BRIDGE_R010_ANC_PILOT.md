@@ -46,3 +46,25 @@ and whether the current CLI preserves the full ANC history within
 a separately approved expanded budget. Then review exact remote
 target/visibility, authorization and signing with operator-owned
 identity. Publication is a separate explicit decision.
+
+## R0.10a — public Git-only preflight
+
+GitPorch #60 and #61 merged at d7e3c26414bfa9965c7b8ddd561775db3fff99a8; main regression and Pages
+runs 46312881261 and 46312881004 succeeded. New CI independently
+clones the fixed public ANC source without checkout, calls the existing
+snapshot constructor and verifies exact tree, 254 paths, isolated
+parentless commit, and unchanged source refs/worktree status. It also
+counts original reachable commits and unique Git objects, sums
+uncompressed unique blob sizes, and compares metadata against the
+existing R0.4 limits without expanding them. Per-commit path limits,
+historical file contents, author signatures and Muse behavior are
+not validated by this metadata census. No Muse install or execution,
+credentials, remote push, or publication. The snapshot test uses
+a public GitHub clone; no ANC code runs.
+
+Current official Muse getting-started docs (reviewed 2026-11-29)
+describe MUSE_VERSION and MUSE_SHA256 release controls in addition
+to the installer-script hash. The docs show a 0.2.4rc11 example,
+not necessarily the active version. Exact installer bytes could not
+be retrieved in this review. Manual trial remains held until the
+operator reviews the actual installer and supplies its SHA-256.

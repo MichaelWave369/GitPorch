@@ -1,0 +1,41 @@
+name: GitPorch ANC R0.10 Git-only preflight
+on:
+  pull_request:
+    paths:
+      - 'src/muse-anc-*.mjs'
+      - 'test/muse-anc-*.mjs'
+      - '.github/workflows/muse-anc-git-preflight.yml'
+      - 'docs/MUSE_BRIDGE_R010_ANC_PILOT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'src/muse-anc-*.mjs'
+      - 'test/muse-anc-*.mjs'
+      - '.github/workflows/muse-anc-git-preflight.yml'
+      - 'docs/MUSE_BRIDGE_R010_ANC_PILOT.md'
+permissions:
+  contents: read
+jobs:
+  public-git-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare public ANC clone without checking out its source
+        run: |
+          mkdir -p "$RUNNER_TEMP/anc-preflight"
+          GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c core.hooksPath=/dev/null clone --no-checkout --no-tags --single-branch --branch main https://github.com/MichaelWave369/ANC.git "$RUNNER_TEMP/anc-preflight/original"
+      - name: Verify exact snapshot and census original history
+        run: |
+          mkdir -p build/anc-preflight
+          node src/muse-anc-git-preflight.mjs "$RUNNER_TEMP/anc-preflight/original" "$RUNNER_TEMP/anc-preflight/snapshot" > build/anc-preflight/report.json
+          git rev-parse HEAD > build/anc-preflight/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitporch-anc-git-preflight
+          path: build/anc-preflight/
