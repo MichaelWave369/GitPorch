@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { ANC_HISTORY_PROFILE, requireAncProfile } from './muse-anc-history-profile.mjs';
 const gitRe = /^[a-f0-9]{40}$/;
 const museRe = /^(?:sha256:)?[a-f0-9]{64}$/;
 function bareMuseId(value) { return typeof value === 'string' && museRe.test(value) ? value.replace(/^sha256:/, '') : null; }
@@ -50,17 +51,18 @@ function readMuse(cwd, command, arg, diagnosticsDir) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Muse ' + command + ' JSON must be an object');
   return parsed;
 }
-function readStoredBlob(cwd, id, diagnosticsDir) {
+function readStoredBlob(cwd, id, diagnosticsDir, maxBlobBytes = MAX) {
   // A Muse snapshot manifest maps paths to *Muse object IDs*, not the
   // SHA-256 of raw file bytes. Read the original blob bytes and hash those.
   // muse cat-object emits raw bytes, so NEVER decode stdout as UTF-8.
   const canonical = canonicalMuseId(id);
   const r = spawnSync('muse', ['cat-object', canonical], {
-    cwd, encoding: null, timeout: 15000, maxBuffer: MAX, windowsHide: true,
+    cwd, encoding: null, timeout: 15000, maxBuffer: maxBlobBytes + 1024, windowsHide: true,
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
   });
   const stderr = Buffer.isBuffer(r.stderr) ? r.stderr.toString('utf8') : String(r.stderr ?? '');
   const stdout = Buffer.isBuffer(r.stdout) ? r.stdout : Buffer.alloc(0);
+  if (stdout.length > maxBlobBytes) throw new Error('Muse raw blob byte cap exceeded');
   const digest = r.status === 0 && !r.error ? crypto.createHash('sha256').update(stdout).digest('hex') : null;
   if (diagnosticsDir) {
     // Capture the digest and status, not the raw source bytes. One report per
@@ -76,7 +78,7 @@ function readStoredBlob(cwd, id, diagnosticsDir) {
   }
   return { sha256: digest, byteLength: stdout.length };
 }
-export function captureReadbacks(cwd, events, diagnosticsDir) {
+export function captureReadbacks(cwd, events, diagnosticsDir, baseline = undefined) {
   if (!path.isAbsolute(cwd) || !fs.statSync(path.join(cwd, '.muse')).isDirectory()) throw new Error('Expected absolute Muse repository directory');
   if (diagnosticsDir !== undefined) {
     if (!path.isAbsolute(diagnosticsDir) || !fs.statSync(diagnosticsDir).isDirectory()) throw new Error('Diagnostics directory must exist and be absolute');
@@ -85,8 +87,14 @@ export function captureReadbacks(cwd, events, diagnosticsDir) {
     const relative = path.relative(museRoot, diagnosticsRoot);
     if (relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))) throw new Error('Diagnostics must be stored outside the Muse repository');
   }
+  const expanded = baseline !== undefined;
+  if (expanded) requireAncProfile(baseline);
+  const maxCommits = expanded ? ANC_HISTORY_PROFILE.commits : 96;
+  const maxBlobs = expanded ? ANC_HISTORY_PROFILE.uniqueBlobs : 256;
+  const maxBlobBytes = expanded ? ANC_HISTORY_PROFILE.blobBytes : MAX;
   const imported = events.filter(e => e.event === 'commit');
-  if (imported.length < 1 || imported.length > 96) throw new Error('Expected 1-96 imported commits');
+  if (imported.length < 1 || imported.length > maxCommits) throw new Error('Imported commit count exceeds profile cap');
+  if (expanded && (imported.length !== baseline.commits.length || new Set(imported.map(e=>e.git_sha)).size !== imported.length || imported.some(e=>!baseline.commits.some(c=>c.gitSha===e.git_sha)))) throw new Error('ANC import coverage differs from baseline');
   const records = [];
   // A content-addressed Muse snapshot can legitimately be shared by MANY
   // distinct Git commits (e.g. a metadata-only commit or an unchanged tree).
@@ -113,6 +121,7 @@ export function captureReadbacks(cwd, events, diagnosticsDir) {
       snapshot = readMuse(cwd, 'read-snapshot', commit.snapshot_id, diagnosticsDir);
       snapshots.set(snapshotKey, snapshot);
     }
+    if (expanded && (!snapshot.manifest || typeof snapshot.manifest !== 'object' || Array.isArray(snapshot.manifest) || Object.keys(snapshot.manifest).length > ANC_HISTORY_PROFILE.filesPerCommit)) throw new Error('ANC snapshot path cap or shape');
     records.push({ muse_commit_id: e.muse_commit_id, commit, snapshot });
   }
   const uniqueObjects = new Set();
@@ -122,13 +131,23 @@ export function captureReadbacks(cwd, events, diagnosticsDir) {
       uniqueObjects.add(bareMuseId(id));
     }
   }
-  if (uniqueObjects.size > 256) throw new Error('Unexpectedly many unique blobs in disposable history fixture');
+  if (uniqueObjects.size > maxBlobs) throw new Error('Unexpectedly many unique blobs in disposable history fixture');
   const blobs = {};
-  for (const id of uniqueObjects) blobs[id] = readStoredBlob(cwd, id, diagnosticsDir);
+  let totalBytes = 0;
+  for (const id of uniqueObjects) {
+    const blob = readStoredBlob(cwd, id, diagnosticsDir, maxBlobBytes);
+    totalBytes += blob.byteLength;
+    if (expanded && totalBytes > ANC_HISTORY_PROFILE.totalBlobBytes) throw new Error('ANC raw blob aggregate byte cap');
+    blobs[id] = blob;
+  }
   return { schema: 'gitporch.muse-readbacks.v2', museVersion: readMuse(cwd, '--version'), records, blobs };
 }
-export function verifyReadbacks(baseline, events, capture) {
-  if (baseline?.schema !== 'gitporch.muse-git-history-baseline.v1' || !Array.isArray(baseline.commits) || baseline.commits.length < 1 || baseline.commits.length > 96 || !Array.isArray(events) || !Array.isArray(capture?.records)) throw new Error('Invalid baseline, events or captured Muse records');
+export function verifyReadbacks(baseline, events, capture, profile = 'default') {
+  if (!['default','anc-r011'].includes(profile)) throw new Error('Unknown readback profile');
+  const expanded = profile === 'anc-r011';
+  if (expanded) requireAncProfile(baseline);
+  const maxCommits = expanded ? ANC_HISTORY_PROFILE.commits : 96;
+  if (baseline?.schema !== 'gitporch.muse-git-history-baseline.v1' || !Array.isArray(baseline.commits) || baseline.commits.length < 1 || baseline.commits.length > maxCommits || !Array.isArray(events) || !Array.isArray(capture?.records)) throw new Error('Invalid baseline, events or captured Muse records');
   // Absence of blob byte readbacks is an incomplete audit, never a success.
   // v1 captures must not be interpreted as proof of historical byte parity.
   if (!capture.blobs || typeof capture.blobs !== 'object' || Array.isArray(capture.blobs)) throw new Error('Missing actual Muse cat-object byte digests (R0.7 v2 required)');
