@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+import { ANC_HISTORY_PIN, ANC_HISTORY_TREE, ANC_HISTORY_PROFILE } from './muse-anc-history-profile.mjs';
+
 const SHA = /^[0-9a-f]{40,64}$/;
 const REF = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const LIMITS = Object.freeze({ commits: 96, filesPerCommit: 512, uniqueBlobs: 2048, blobBytes: 8 * 1024 * 1024, totalBlobBytes: 64 * 1024 * 1024 });
@@ -45,7 +47,7 @@ function branchRef(name) {
   return 'refs/heads/' + name;
 }
 
-function blobRows(dir, commitSha, blobCache, budget) {
+function blobRows(dir, commitSha, blobCache, budget, limits) {
   const bytes = git(dir, ['ls-tree', '--full-tree', '-r', '-z', commitSha], 2 * 1024 * 1024);
   const rows = [];
   let offset = 0;
@@ -66,31 +68,38 @@ function blobRows(dir, commitSha, blobCache, budget) {
     if (!filename || filename.includes('\0')) throw new Error('Invalid Git path');
     const oid = match[2];
     if (!blobCache.has(oid)) {
-      if (blobCache.size >= LIMITS.uniqueBlobs) throw new Error('Unique blob count exceeds audit cap');
+      if (blobCache.size >= limits.uniqueBlobs) throw new Error('Unique blob count exceeds audit cap');
       const sizeText = git(dir, ['cat-file', '-s', oid]).toString('utf8').trim();
       const size = Number(sizeText);
-      if (!Number.isSafeInteger(size) || size < 0 || size > LIMITS.blobBytes ||
-          budget.bytes + size > LIMITS.totalBlobBytes) {
+      if (!Number.isSafeInteger(size) || size < 0 || size > limits.blobBytes ||
+          budget.bytes + size > limits.totalBlobBytes) {
         throw new Error('Git blob size exceeds history audit cap');
       }
-      const blob = git(dir, ['cat-file', 'blob', oid], LIMITS.blobBytes + 1024);
+      const blob = git(dir, ['cat-file', 'blob', oid], limits.blobBytes + 1024);
       if (blob.length !== size) throw new Error('Git blob byte count differs from declared size');
       budget.bytes += size;
       blobCache.set(oid, createHash('sha256').update(blob).digest('hex'));
     }
     rows.push({ path: filename, mode: match[1], sha256: blobCache.get(oid) });
-    if (rows.length > LIMITS.filesPerCommit) throw new Error('Tracked files per commit exceed audit cap');
+    if (rows.length > limits.filesPerCommit) throw new Error('Tracked files per commit exceed audit cap');
   }
   return rows;
 }
 
-export function createGitHistoryBaseline(directory, branch = 'main') {
+export function createGitHistoryBaseline(directory, branch = 'main', profile = 'default') {
   const source = rootOf(directory);
   const ref = branchRef(branch);
   const head = git(source, ['rev-parse', '--verify', ref + '^{commit}']).toString('utf8').trim();
   if (!SHA.test(head)) throw new Error('Unexpected Git head SHA');
+  if (!['default','anc-r011'].includes(profile)) throw new Error('Unknown history profile');
+  const limits = profile === 'anc-r011' ? ANC_HISTORY_PROFILE : LIMITS;
+  if (profile === 'anc-r011' && (branch !== 'main' || head !== ANC_HISTORY_PIN ||
+      git(source,['rev-parse',head+'^{tree}']).toString('ascii').trim() !== ANC_HISTORY_TREE ||
+      git(source,['rev-parse','--is-shallow-repository']).toString('ascii').trim() !== 'false')) {
+    throw new Error('ANC expanded profile requires pinned complete main');
+  }
   const lines = git(source, ['rev-list', '--reverse', '--topo-order', '--parents', ref]).toString('utf8').trim().split('\n').filter(Boolean);
-  if (!lines.length || lines.length > LIMITS.commits) throw new Error('Reachable commit count exceeds audit cap');
+  if (!lines.length || lines.length > limits.commits) throw new Error('Reachable commit count exceeds audit cap');
   const blobCache = new Map();
   const budget = { bytes: 0 };
   const commits = [];
@@ -101,7 +110,7 @@ export function createGitHistoryBaseline(directory, branch = 'main') {
     if (encountered.has(gitSha)) throw new Error('Repeated Git commit');
     if (parents.some(parent => !encountered.has(parent))) throw new Error('Git history was not produced in parent-before-child order');
     encountered.add(gitSha);
-    const files = blobRows(source, gitSha, blobCache, budget);
+    const files = blobRows(source, gitSha, blobCache, budget, limits);
     const snapshotSha256 = createHash('sha256').update(JSON.stringify(files.map(file => [file.path, file.mode, file.sha256]))).digest('hex');
     commits.push({ gitSha, parents, isMerge: parents.length > 1, trackedFiles: files.length, snapshotSha256, files });
   }
@@ -111,7 +120,7 @@ export function createGitHistoryBaseline(directory, branch = 'main') {
     source: { branch, head, commitCount: commits.length },
     digestRule: 'SHA-256 of UTF-8 JSON array of [path,gitMode,blobSha256] in Git ls-tree ordering',
     commits,
-    limits: LIMITS,
+    limits,
     unverified: ['Muse CLI version', 'Muse commit parent mapping', 'Muse historical snapshots',
       'Muse import completeness', 'Muse attribution and signatures', 'Muse-to-Git export behavior'],
     execution: { museInvoked: false, networkUsed: false, writesAttempted: false, pushesAttempted: false },

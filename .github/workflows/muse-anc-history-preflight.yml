@@ -1,0 +1,41 @@
+name: GitPorch ANC R0.11 original history baseline
+on:
+  pull_request:
+    paths:
+      - 'src/muse-*.mjs'
+      - 'test/muse-*.mjs'
+      - '.github/workflows/muse-anc-history-preflight.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/muse-*.mjs'
+      - 'test/muse-*.mjs'
+      - '.github/workflows/muse-anc-history-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Clone fixed public ANC into disposable directory
+        run: |
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1
+          git -c credential.helper= -c core.hooksPath=/dev/null clone --no-checkout --no-tags --single-branch --branch main https://github.com/MichaelWave369/ANC.git "$RUNNER_TEMP/anc-r011"
+          git -C "$RUNNER_TEMP/anc-r011" -c core.hooksPath=/dev/null checkout --force -B main 857d2000248b801a154a7ade44af4de70b38f173
+          git -C "$RUNNER_TEMP/anc-r011" remote remove origin
+      - name: Full original Git DAG and every historical file digest
+        run: |
+          mkdir -p build/anc-r011
+          node src/muse-anc-history-preflight.mjs "$RUNNER_TEMP/anc-r011" "$PWD/build/anc-r011/baseline.json" > build/anc-r011/report.json
+          git rev-parse HEAD > build/anc-r011/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitporch-anc-r011-history-baseline
+          path: build/anc-r011/
