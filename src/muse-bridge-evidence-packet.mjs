@@ -49,8 +49,8 @@ function gitRead(repo, command) {
 function noRemotes(repo) { return gitRead(repo, ['remote']) === ''; }
 function cleanWorktree(repo) { return gitRead(repo, ['status', '--porcelain=v1', '--untracked-files=all']) === ''; }
 
-export function assembleMuseEvidencePacket({ source, mirror, statusReceipt, versionLog, importLog, exportLog }) {
-  const history = createGitHistoryBaseline(source);
+export function assembleMuseEvidencePacket({ source, mirror, statusReceipt, versionLog, importLog, exportLog, historyProfile = 'default' }) {
+  const history = createGitHistoryBaseline(source, 'main', historyProfile);
   const snapshot = auditBridgeSnapshot(source, mirror);
   const status = auditMuseStatusReceipt({ source, mirror, receipt: statusReceipt });
   const gitHeadsConsistent = history.source.head === snapshot.source.head &&

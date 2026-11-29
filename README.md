@@ -1,5 +1,9 @@
 # The GitPorch
 
+## Muse bridge R0.12: original ANC history trial (manual only)
+
+[Full original-history no-push workflow](docs/MUSE_BRIDGE_R012_ANC_TRIAL.md) uses the pinned 141-commit Git baseline and scoped readback profile. Actual Muse execution and publication remain pending.
+
 ## Muse bridge R0.10: ANC HARBOR exact-tree qualification
 
 [Manual no-push ANC pilot](docs/MUSE_BRIDGE_R010_ANC_PILOT.md): reviewed ANC source tree in a new parentless snapshot commit, existing fidelity auditors reused. No original history import or publication claimed; actual Muse trial pending.
