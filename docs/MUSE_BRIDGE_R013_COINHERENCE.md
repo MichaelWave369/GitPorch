@@ -27,7 +27,9 @@ See config/muse-fleet-r013.json for observed main pins and proposed public
 slugs. GitPorch first, Agentora second, PhiMadaPrime third. Agentora's
 destination is the owner's official namespace; no access to or deletion of
 another publisher's copy. The GitPorch pin is R0.12, intentionally preceding
-this tooling; repin in a reviewed fleet-config update for an R0.13 release.
+this tooling. For an R0.13 release, explicitly select the reviewed merged
+commit with plan GitPorch WORKSPACE --pin EXACT_MERGED_SHA. The override must
+be reachable from cloned main and is bound into the review digest.
 No moving main selection, full-history import or automatic updates.
 
 ## Operator commands (WSL)
