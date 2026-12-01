@@ -63,7 +63,8 @@
     "muse:evidence-packet": "node src/muse-bridge-evidence-packet.mjs",
     "muse:history-verify": "node src/muse-history-verify.mjs",
     "muse:vibe-plan": "node src/muse-vibe-slice.mjs",
-    "muse:bridge-status": "node src/muse-bridge-status-cli.mjs"
+    "muse:bridge-status": "node src/muse-bridge-status-cli.mjs",
+    "muse:fleet": "node src/muse-fleet.mjs"
   },
   "license": "MIT"
 }
