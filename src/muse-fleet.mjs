@@ -176,6 +176,8 @@ function paths(workspace,r){
 function planned(r,p){
   regularDir(p.base);regularDir(p.source);
   if(txt(p.source,['remote','get-url','origin'])!==sourceURL(r))throw Error('Unexpected source origin');
+  if(!SHA.test(r.pin))throw Error('Exact source pin required');
+  git(p.source,['merge-base','--is-ancestor',r.pin,'refs/heads/main']);
   return {schema:'gitporch.muse-fleet-review.v1',source:sourceURL(r),destination:targetURL(r),
     scope:'EXACT_ACTIVE_TREE_NEW_PARENTLESS_COMMIT',inventory:inventory(p.source,r.pin),
     publicationAuthorized:false};
@@ -183,7 +185,7 @@ function planned(r,p){
 function reviewed(r,p,digest){
   if(!DIGEST.test(digest))throw Error('Exact reviewed manifest SHA-256 required');
   const raw=load(p.review),v=objectJSON(raw.toString(),'review');
-  if(hash(raw)!==digest||!raw.equals(jsonBytes(planned(r,p))))throw Error('Reviewed manifest or source changed');
+  if(!SHA.test(v.inventory?.pin)||hash(raw)!==digest||!raw.equals(jsonBytes(planned({...r,pin:v.inventory.pin},p))))throw Error('Reviewed manifest or source changed');
   return v.inventory;
 }
 function prepReceipt(p,inv,digest){
@@ -209,6 +211,7 @@ export function verifyMuse(dir,snapshot,inv,gitCommit){
   const snap=objectJSON(muse(dir,['read-snapshot',sid,'--json']),'snapshot');
   if(snap.snapshot_id?.replace(/^sha256:/,'')!==sid.slice(7)||!snap.manifest||
     typeof snap.manifest!=='object'||Array.isArray(snap.manifest)||
+    Object.values(snap.manifest).some(id=>typeof id!=='string'||! /^(?:sha256:)?[a-f0-9]{64}$/.test(id))||
     !eq(Object.keys(snap.manifest).sort(),inv.entries.map(e=>e.path).sort()))
     throw Error('Stored Muse manifest paths mismatch');
   exactWorktree(dir,inv,{museTree:true});
@@ -220,14 +223,14 @@ function main(args){
     console.log(JSON.stringify(fleet,null,2));return;
   }
   const [action,name,workspace,digest,approval,expectedHead,...extra]=args;
-  if(!['plan','prepare','import','publish'].includes(action)||!name||!workspace||extra.length)throw Error('Usage: muse-fleet list | plan REPO WORKSPACE | prepare REPO WORKSPACE DIGEST --rights-reviewed | import REPO WORKSPACE DIGEST | publish REPO WORKSPACE DIGEST --publish-public MUSE_HEAD');
+  if(!['plan','prepare','import','publish'].includes(action)||!name||!workspace||extra.length)throw Error('Usage: muse-fleet list | plan REPO WORKSPACE [--pin EXACT_SHA] | prepare REPO WORKSPACE DIGEST --rights-reviewed | import REPO WORKSPACE DIGEST | publish REPO WORKSPACE DIGEST --publish-public MUSE_HEAD');
   const r=repoEntry(name),p=paths(workspace,r);
   if(action==='plan'){
-    if(digest!==undefined)throw Error('Unexpected plan arguments');
+    if(digest!==undefined&&(digest!=='--pin'||!SHA.test(approval)||expectedHead!==undefined))throw Error('Expected optional --pin EXACT_SHA');
     fresh(p.base);fs.mkdirSync(p.base,{mode:0o700});
     git(p.base,['-c','http.followRedirects=false','-c','credential.helper=','clone','--no-checkout','--no-tags',
       '--single-branch','--branch','main','--no-recurse-submodules',sourceURL(r),p.source],{timeout:600000,max:LIMIT.manifest});
-    const v=planned(r,p),reviewSha256=save(p.review,v);
+    const v=planned({...r,pin:digest==='--pin'?approval:r.pin},p),reviewSha256=save(p.review,v);
     console.log(JSON.stringify({repository:r.source,review:p.review,reviewSha256,files:v.inventory.files,
       bytes:v.inventory.bytes,reviewFlags:v.inventory.reviewFlags,destination:v.destination},null,2));
     return;
@@ -261,6 +264,7 @@ function main(args){
   const current=verifyMuse(p.muse,p.snapshot,inv,prepared.gitCommit);
   if(prior.reviewSha256!==digest||prior.gitCommit!==prepared.gitCommit||prior.semanticAnalysisPassed!==true||
     prior.museCommit!==expectedHead||current.museCommit!==expectedHead)throw Error('Approved Muse head mismatch');
+  if(['MUSE_AGENT_KEY','MUSE_AGENT_KEY_FD','MUSE_AGENT_HANDLE'].some(k=>process.env[k]))throw Error('Use the human operator keychain, not CI agent environment credentials');
   const auth=muse(p.muse,['auth','whoami','--hub','https://musehub.ai']);
   if(!/^\s*Handle:\s*michaelwave369\s*$/m.test(auth)||!/^\s*Hub:\s*musehub\.ai\s*$/m.test(auth))throw Error('Unexpected MuseHub identity');
   if(/^origin\s/m.test(muse(p.muse,['remote','-v'])))throw Error('Origin already exists; inspect manually, no automatic retry');
