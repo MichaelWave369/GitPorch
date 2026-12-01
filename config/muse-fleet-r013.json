@@ -1,0 +1,107 @@
+{
+  "schema": "gitporch.muse-fleet.v1",
+  "sourceOwner": "MichaelWave369",
+  "destinationOwner": "michaelwave369",
+  "destinationHub": "https://musehub.ai",
+  "scope": "Proposed exact active-tree research previews; no publication or rights approval",
+  "repositories": [
+    {
+      "priority": 1,
+      "source": "GitPorch",
+      "pin": "986114409843eafd8970fdf9ebc465060d749f42",
+      "slug": "gitporch",
+      "branch": "main"
+    },
+    {
+      "priority": 2,
+      "source": "Agentora",
+      "pin": "bd17262d9e21d69084788d6b47904e0b3675332b",
+      "slug": "agentora",
+      "branch": "main"
+    },
+    {
+      "priority": 3,
+      "source": "PhiMadaPrime",
+      "pin": "dca7861f21976c3c8d525630c935eb37d0beb10e",
+      "slug": "phimadaprime",
+      "branch": "main"
+    },
+    {
+      "priority": 4,
+      "source": "PhiGenesis",
+      "pin": "e5996fd680ad39f051f31659a20f8d546f1c0991",
+      "slug": "phigenesis",
+      "branch": "main"
+    },
+    {
+      "priority": 5,
+      "source": "PhiMemory9",
+      "pin": "d6e5ab1bead458d9af37636d2e81782bf4314276",
+      "slug": "phimemory9",
+      "branch": "main"
+    },
+    {
+      "priority": 6,
+      "source": "PhiOS",
+      "pin": "60c7fa5917ba42db7eabcb49849d81843885a583",
+      "slug": "phios",
+      "branch": "main"
+    },
+    {
+      "priority": 7,
+      "source": "PhiKernel",
+      "pin": "b2e06346050be71f7dd6914243f7bbadb2f1ec00",
+      "slug": "phikernel",
+      "branch": "main"
+    },
+    {
+      "priority": 8,
+      "source": "PhiDote",
+      "pin": "d6d42fb60090a6ce156c87560ca0d294d282ab23",
+      "slug": "phidote",
+      "branch": "main"
+    },
+    {
+      "priority": 9,
+      "source": "parallax-pixelforge",
+      "pin": "4771ca3b4cbeda5f3b10a3f443f41c98c2bef346",
+      "slug": "pixelforge",
+      "branch": "main"
+    },
+    {
+      "priority": 10,
+      "source": "FramefieldStudio",
+      "pin": "527e5b64171ad23252b41e9ec77522a9be8e2a70",
+      "slug": "framefieldstudio",
+      "branch": "main"
+    },
+    {
+      "priority": 11,
+      "source": "paracut",
+      "pin": "8f3ae1f39f26fe17f82e2d7834171e87ba5e5ebf",
+      "slug": "paracut",
+      "branch": "main"
+    },
+    {
+      "priority": 12,
+      "source": "PhiCade",
+      "pin": "4f88d852044644f92cd99c8cd7d01fb6e5f089ab",
+      "slug": "phicade",
+      "branch": "main"
+    },
+    {
+      "priority": 13,
+      "source": "BTM",
+      "pin": "fe1cd4770137c1d5ab78146edcc7543d6a80050e",
+      "slug": "btm",
+      "branch": "main"
+    },
+    {
+      "priority": 14,
+      "source": "parallax-watchtower",
+      "pin": "3a5dc4bc5ea4edc6a8e64bb841320c88fcf7a477",
+      "slug": "parallax-watchtower",
+      "branch": "main"
+    }
+  ]
+}

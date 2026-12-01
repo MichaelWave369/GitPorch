@@ -1,5 +1,9 @@
 # The GitPorch
 
+## Muse bridge R0.13 — Operation Coinherence
+
+[Fourteen-repository release fleet and operator runbook](docs/MUSE_BRIDGE_R013_COINHERENCE.md): explicit pinned review, isolated exact-tree snapshot, verified local Muse import and separately approved public publication with a matching push acknowledgement. Run `npm run muse:fleet -- list` to inspect the proposed fleet. No automatic uploads; real fleet CLI execution and per-repository rights review remain outstanding.
+
 ## Muse bridge R0.12: original ANC history trial (manual only)
 
 [Full original-history no-push workflow](docs/MUSE_BRIDGE_R012_ANC_TRIAL.md) uses the pinned 141-commit Git baseline and scoped readback profile. Actual Muse execution and publication remain pending.
