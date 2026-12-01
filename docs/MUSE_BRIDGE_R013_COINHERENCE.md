@@ -117,3 +117,31 @@ of deleting existing data automatically. All publication is manual,
 one explicit repository and approved digest/head at a time. CI fixtures
 test local Git mechanics only. Real Muse import/publication for the
 fourteen repositories has not been performed by this PR.
+
+## R0.13a — resume after rc15 receipt format change
+
+The first real GitPorch fleet import reported one commit, zero Git drift,
+and matching Git metadata. Muse 0.2.4rc15 returned camelCase bridge status
+fields where the original verifier expected snake_case. The observed
+Git commit was 70064ee1ea96645b3bf88003f16d747e6a23c2a3; the Muse head was
+sha256:2212a3e8228100a96d2050be5a7bd9fc96684aa4b7887a58053a2d2e563d82e5.
+No publication or verified imported receipt was produced by that attempt.
+
+The verifier now accepts both field spellings without accepting missing
+or conflicting values. Stored commit and snapshot camelCase variants are
+covered by synthetic fixtures, not yet observed live. Explicit null
+parent fields, exact IDs, exact path set and working-tree byte checks
+remain required. Unexpected schemas fail closed.
+
+From the updated trusted GitPorch tool checkout, use:
+
+    npm run muse:fleet -- resume GitPorch "$HOME/coinherence-launch" 6ea664091d537adca38fe0cd1e7f0fe1b25489571d71f0f0a28b9066ecae2c43 sha256:2212a3e8228100a96d2050be5a7bd9fc96684aa4b7887a58053a2d2e563d82e5
+
+Resume does not initialize, checkout, reimport, delete, or push. It
+requires the unchanged review and prepare receipts, a fresh imported
+receipt location, existing Muse directory, no origin, and the explicit
+expected head. It re-verifies the import, runs local semantic analysis,
+and rechecks before writing imported.json. The original reviewed source
+pin is intentionally unchanged; upgrading the migration tool does not
+silently upgrade the publication payload. If any readback differs, stop
+and inspect the native CLI output. No remote operations in resume.
