@@ -216,7 +216,16 @@ export function verifyMuse(dir,snapshot,inv,gitCommit){
     throw Error('Stored Muse manifest paths mismatch');
   exactWorktree(dir,inv,{museTree:true});
   return {museCommit:id,files:inv.files,workingTreeBytesVerified:true,storedManifestPathsVerified:true,
+    storedManifestObjects:new Set(Object.values(snap.manifest).map(id=>id.replace(/^sha256:/,''))).size,
     storedObjectBytesIndependentlyRead:false,executableModesInMuseVerified:false};
+}
+export function parsePushSummary(output,expectedHead,files){
+  if(!ID.test(expectedHead)||!Number.isSafeInteger(files)||files<1)throw Error('Invalid push expectation');
+  const match=new RegExp('Pushed 1 commit\\(s\\), (\\d+) object\\(s\\) to origin/main \\('+expectedHead+'\\)').exec(output);
+  const count=match?Number(match[1]):-1;
+  // Identical blobs can deduplicate, so never equate transmitted objects with paths.
+  if(!Number.isSafeInteger(count)||count<0||count>files)throw Error('Push receipt unexpected; inspect remote, do not retry blindly');
+  return count;
 }
 function main(args){
   if(args.length===1&&args[0]==='list'){
@@ -276,12 +285,11 @@ function main(args){
     throw Error('Repository creation receipt unexpected; inspect remote before retry');
   muse(p.muse,['remote','add','origin',targetURL(r)]);
   const push=muse(p.muse,['push','origin','main'],{timeout:300000});
-  if(!push.includes('Pushed 1 commit(s), '+inv.files+' object(s) to origin/main ('+expectedHead+')'))
-    throw Error('Push receipt unexpected; inspect remote, do not retry blindly');
+  const objectsReportedByPush=parsePushSummary(push,expectedHead,inv.files);
   const remotes=muse(p.muse,['remote','-v']).split(/\r?\n/).filter(s=>/^origin\s/.test(s));
   if(remotes.length!==2||!remotes.every(s=>s.includes(targetURL(r)+' @ '+expectedHead)))throw Error('Remote tracking head not confirmed');
   const v={sourceCommit:inv.pin,sourceTree:inv.tree,gitCommit:prepared.gitCommit,museCommit:expectedHead,
-    reviewSha256:digest,files:inv.files,destination:targetURL(r),publicationAcknowledged:true,
+    reviewSha256:digest,files:inv.files,objectsReportedByPush,destination:targetURL(r),publicationAcknowledged:true,
     trackingHeadMatched:true,independentRemoteReadback:false,rightsIndependentlyVerified:false};
   save(p.published,v);console.log(JSON.stringify(v,null,2));
 }
