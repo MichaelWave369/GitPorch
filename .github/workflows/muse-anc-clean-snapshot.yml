@@ -1,0 +1,44 @@
+name: GitPorch ANC R0.13 clean snapshot qualification
+on:
+  pull_request:
+    paths:
+      - 'src/muse-anc-*.mjs'
+      - 'test/muse-anc-*.mjs'
+      - '.github/workflows/muse-anc-clean-snapshot.yml'
+      - 'docs/MUSE_BRIDGE_R013_ANC_CLEAN_SNAPSHOT.md'
+  push:
+    branches: [main]
+    paths:
+      - 'src/muse-anc-*.mjs'
+      - 'test/muse-anc-*.mjs'
+      - '.github/workflows/muse-anc-clean-snapshot.yml'
+      - 'docs/MUSE_BRIDGE_R013_ANC_CLEAN_SNAPSHOT.md'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/muse-anc-clean-snapshot.test.mjs test/muse-anc-snapshot.test.mjs
+      - name: Clone public ANC without checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/anc-clean"
+          GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c core.hooksPath=/dev/null clone --no-checkout --no-tags --single-branch --branch main https://github.com/MichaelWave369/ANC.git "$RUNNER_TEMP/anc-clean/original"
+      - name: Verify two independent exact snapshot constructions
+        run: |
+          mkdir -p build/anc-clean-snapshot
+          node src/muse-anc-clean-snapshot.mjs "$RUNNER_TEMP/anc-clean/original" "$RUNNER_TEMP/anc-clean/one" > build/anc-clean-snapshot/report.json
+          node src/muse-anc-clean-snapshot.mjs "$RUNNER_TEMP/anc-clean/original" "$RUNNER_TEMP/anc-clean/two" > "$RUNNER_TEMP/anc-clean-repeat.json"
+          cmp build/anc-clean-snapshot/report.json "$RUNNER_TEMP/anc-clean-repeat.json"
+          git rev-parse HEAD > build/anc-clean-snapshot/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitporch-anc-clean-snapshot
+          path: build/anc-clean-snapshot/
