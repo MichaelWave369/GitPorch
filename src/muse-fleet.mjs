@@ -195,28 +195,59 @@ function prepReceipt(p,inv,digest){
   verifySnapshot(p.snapshot,inv,v.gitCommit);
   return v;
 }
-export function verifyMuse(dir,snapshot,inv,gitCommit){
-  regularDir(dir);
-  const status=objectJSON(muse(dir,['bridge','git-status','--git-dir',snapshot,'--json']),'bridge status');
-  const last=status.last_import;
-  if(last?.git_sha!==gitCommit||last.git_ref!=='main'||last.muse_branch!=='main'||last.commits_written!==1||
-    status.drift?.git_commits_since_import!==0||!ID.test(last.muse_commit_id))throw Error('Import receipt mismatch');
-  const id=last.muse_commit_id;
-  const commits=muse(dir,['log']).split(/\r?\n/).filter(s=>s.startsWith('commit '));
-  if(commits.length!==1||!commits[0].startsWith('commit '+id+' (HEAD -> main)'))throw Error('Unexpected Muse head or history');
-  const record=objectJSON(muse(dir,['read-commit',id,'--json']),'commit');
-  if(record.commit_id?.replace(/^sha256:/,'')!==id.slice(7)||record.metadata?.git_sha!==gitCommit||
-    record.parent_commit_id!=null||record.parent2_commit_id!=null||! /^(?:sha256:)?[a-f0-9]{64}$/.test(record.snapshot_id))throw Error('Stored Muse root mismatch');
-  const sid='sha256:'+record.snapshot_id.replace(/^sha256:/,'');
-  const snap=objectJSON(muse(dir,['read-snapshot',sid,'--json']),'snapshot');
-  if(snap.snapshot_id?.replace(/^sha256:/,'')!==sid.slice(7)||!snap.manifest||
+// Accept observed legacy snake_case and rc15 camelCase wire fields, but
+// never prefer one over a contradictory alias. Required fields remain required.
+function field(obj,snake,camel){
+  if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error('Invalid Muse receipt object');
+  const a=Object.hasOwn(obj,snake),b=Object.hasOwn(obj,camel);
+  if(a&&b&&!eq(obj[snake],obj[camel]))throw Error('Conflicting Muse receipt aliases: '+snake);
+  if(!a&&!b)throw Error('Missing Muse receipt field: '+snake);
+  return a?obj[snake]:obj[camel];
+}
+function canonicalId(value){
+  if(typeof value!=='string'||! /^(?:sha256:)?[a-f0-9]{64}$/.test(value))throw Error('Invalid stored Muse identifier');
+  return 'sha256:'+value.replace(/^sha256:/,'');
+}
+export function verifyImportStatus(status,gitCommit){
+  const last=field(status,'last_import','lastImport');
+  if(field(last,'git_sha','gitSha')!==gitCommit||
+    field(last,'git_ref','gitRef')!=='main'||field(last,'muse_branch','museBranch')!=='main'||
+    field(last,'commits_written','commitsWritten')!==1||
+    field(status.drift,'git_commits_since_import','gitCommitsSinceImport')!==0)
+    throw Error('Import receipt mismatch');
+  const id=field(last,'muse_commit_id','museCommitId');
+  if(typeof id!=='string'||!ID.test(id))throw Error('Invalid imported Muse head');
+  return id;
+}
+export function verifyStoredRoot(record,id,gitCommit){
+  if(canonicalId(field(record,'commit_id','commitId'))!==id||
+    field(record.metadata,'git_sha','gitSha')!==gitCommit||
+    field(record,'parent_commit_id','parentCommitId')!==null||
+    field(record,'parent2_commit_id','parent2CommitId')!==null)
+    throw Error('Stored Muse root mismatch');
+  return canonicalId(field(record,'snapshot_id','snapshotId'));
+}
+export function verifyStoredManifest(snap,sid,inv){
+  if(canonicalId(field(snap,'snapshot_id','snapshotId'))!==sid||!snap.manifest||
     typeof snap.manifest!=='object'||Array.isArray(snap.manifest)||
     Object.values(snap.manifest).some(id=>typeof id!=='string'||! /^(?:sha256:)?[a-f0-9]{64}$/.test(id))||
     !eq(Object.keys(snap.manifest).sort(),inv.entries.map(e=>e.path).sort()))
     throw Error('Stored Muse manifest paths mismatch');
+  return new Set(Object.values(snap.manifest).map(id=>id.replace(/^sha256:/,''))).size;
+}
+export function verifyMuse(dir,snapshot,inv,gitCommit){
+  regularDir(dir);
+  const status=objectJSON(muse(dir,['bridge','git-status','--git-dir',snapshot,'--json']),'bridge status');
+  const id=verifyImportStatus(status,gitCommit);
+  const commits=muse(dir,['log']).split(/\r?\n/).filter(s=>s.startsWith('commit '));
+  if(commits.length!==1||!commits[0].startsWith('commit '+id+' (HEAD -> main)'))throw Error('Unexpected Muse head or history');
+  const record=objectJSON(muse(dir,['read-commit',id,'--json']),'commit');
+  const sid=verifyStoredRoot(record,id,gitCommit);
+  const snap=objectJSON(muse(dir,['read-snapshot',sid,'--json']),'snapshot');
+  const storedManifestObjects=verifyStoredManifest(snap,sid,inv);
   exactWorktree(dir,inv,{museTree:true});
   return {museCommit:id,files:inv.files,workingTreeBytesVerified:true,storedManifestPathsVerified:true,
-    storedManifestObjects:new Set(Object.values(snap.manifest).map(id=>id.replace(/^sha256:/,''))).size,
+    storedManifestObjects,
     storedObjectBytesIndependentlyRead:false,executableModesInMuseVerified:false};
 }
 export function parsePushSummary(output,expectedHead,files){
@@ -232,7 +263,7 @@ function main(args){
     console.log(JSON.stringify(fleet,null,2));return;
   }
   const [action,name,workspace,digest,approval,expectedHead,...extra]=args;
-  if(!['plan','prepare','import','publish'].includes(action)||!name||!workspace||extra.length)throw Error('Usage: muse-fleet list | plan REPO WORKSPACE [--pin EXACT_SHA] | prepare REPO WORKSPACE DIGEST --rights-reviewed | import REPO WORKSPACE DIGEST | publish REPO WORKSPACE DIGEST --publish-public MUSE_HEAD');
+  if(!['plan','prepare','import','resume','publish'].includes(action)||!name||!workspace||extra.length)throw Error('Usage: muse-fleet list | plan REPO WORKSPACE [--pin EXACT_SHA] | prepare REPO WORKSPACE DIGEST --rights-reviewed | import REPO WORKSPACE DIGEST | resume REPO WORKSPACE DIGEST MUSE_HEAD | publish REPO WORKSPACE DIGEST --publish-public MUSE_HEAD');
   const r=repoEntry(name),p=paths(workspace,r);
   if(action==='plan'){
     if(digest!==undefined&&(digest!=='--pin'||!SHA.test(approval)||expectedHead!==undefined))throw Error('Expected optional --pin EXACT_SHA');
@@ -254,17 +285,29 @@ function main(args){
   }
   const prepared=prepReceipt(p,inv,digest);
   if(prepared.operatorReviewDeclared!==true)throw Error('Operator review not declared');
-  if(action==='import'){
-    if(approval!==undefined)throw Error('Unexpected import arguments');
-    fresh(p.imported);fresh(p.muse);fs.mkdirSync(p.muse,{mode:0o700});
+  if(action==='import'||action==='resume'){
+    if(action==='import'&&approval!==undefined)throw Error('Unexpected import arguments');
+    if(action==='resume'&&(typeof approval!=='string'||!ID.test(approval)||expectedHead!==undefined))
+      throw Error('Resume requires explicit existing Muse head');
+    fresh(p.imported);fresh(p.published);
+    if(action==='import'){
+      fresh(p.muse);fs.mkdirSync(p.muse,{mode:0o700});
+      muse(p.muse,['init','--domain','code']);
+      muse(p.muse,['bridge','git-import',p.snapshot,'--branch','main']);
+      muse(p.muse,['checkout','--force','main']);
+    }else{
+      regularDir(p.muse);
+      regularDir(path.join(p.muse,'.muse'));
+      if(/^origin\s/m.test(muse(p.muse,['remote','-v'])))throw Error('Existing origin; inspect remote manually');
+    }
     const version=muse(p.muse,['--version']).trim();
-    muse(p.muse,['init','--domain','code']);
-    muse(p.muse,['bridge','git-import',p.snapshot,'--branch','main']);
-    muse(p.muse,['checkout','--force','main']);
     const result=verifyMuse(p.muse,p.snapshot,inv,prepared.gitCommit);
+    if(action==='resume'&&result.museCommit!==approval)throw Error('Resume head differs from explicit expected head');
     const analysis=muse(p.muse,['bridge','analyze']);
     if(!/\b0 failed\b/.test(analysis))throw Error('Semantic analysis success not established');
-    const v={...result,reviewSha256:digest,gitCommit:prepared.gitCommit,version,semanticAnalysisPassed:true,publicationPerformed:false};
+    const checked=verifyMuse(p.muse,p.snapshot,inv,prepared.gitCommit);
+    if(!eq(checked,result))throw Error('Import changed during semantic analysis');
+    const v={...checked,reviewSha256:digest,gitCommit:prepared.gitCommit,version,semanticAnalysisPassed:true,publicationPerformed:false,resumedExistingImport:action==='resume'};
     save(p.imported,v);console.log(JSON.stringify(v,null,2));return;
   }
   if(approval!=='--publish-public'||!ID.test(expectedHead))throw Error('Explicit public publication flag and reviewed Muse head required');
