@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { inventory, prepareSnapshot, verifySnapshot } from '../src/muse-fleet.mjs';
+import { inventory, prepareSnapshot, verifySnapshot, parsePushSummary } from '../src/muse-fleet.mjs';
 
 const git=(dir,...args)=>execFileSync('git',['-C',dir,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
   '-c','commit.gpgsign=false','-c','core.autocrlf=false',...args],{encoding:'utf8'}).trim();
@@ -86,4 +86,18 @@ test('no unselected repository or accidental public action without a pinned revi
     assert.notEqual(result.status,0);
   }
   assert.equal(fs.existsSync(path.join(root,'agentora')),false);
+}));
+
+test('push acknowledgements bind exact head without treating deduplicated blobs as paths',()=>{
+  const head='sha256:'+'a'.repeat(64);
+  const ack='✅ Pushed 1 commit(s), 2 object(s) to origin/main ('+head+')';
+  assert.equal(parsePushSummary(ack,head,3),2);
+  assert.throws(()=>parsePushSummary(ack,'sha256:'+'b'.repeat(64),3),/Push receipt unexpected/);
+  assert.throws(()=>parsePushSummary(ack,head,1),/Push receipt unexpected/);
+  assert.throws(()=>parsePushSummary('nothing pushed',head,3),/Push receipt unexpected/);
+});
+test('invalid explicit pin refuses before allocating workspace or cloning',()=>fixture(({root})=>{
+  const result=spawnSync(process.execPath,[cli,'plan','GitPorch',root,'--pin','main'],{encoding:'utf8'});
+  assert.notEqual(result.status,0);
+  assert.equal(fs.existsSync(path.join(root,'gitporch')),false);
 }));
